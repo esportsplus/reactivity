@@ -193,3 +193,75 @@ describe('ReactiveArray teardown order', () => {
         expect(arr.length).toBe(0);
     });
 });
+
+
+// Holes and stored undefineds must move exactly as Array.prototype moves them
+describe('ReactiveArray sparse arrays match Array', () => {
+    let build = () => {
+            let plain: unknown[] = [1, undefined, 3];
+
+            plain[5] = 6;
+            plain[6] = undefined;
+            plain[9] = 10;
+
+            let arr = new ReactiveArray<unknown>();
+
+            for (let key of Object.keys(plain)) {
+                arr[Number(key)] = plain[Number(key)];
+            }
+
+            return { arr, plain };
+        },
+        same = (arr: ReactiveArray<unknown>, plain: unknown[]) => {
+            expect(arr.length).toBe(plain.length);
+            expect(Object.keys(arr).filter((key) => String(Number(key)) === key)).toEqual(Object.keys(plain));
+
+            for (let i = 0, n = plain.length; i < n; i++) {
+                expect(arr[i], `index ${i}`).toBe(plain[i]);
+            }
+        };
+
+    let operations: Record<string, (target: unknown[]) => unknown> = {
+            'reverse': (target) => target.reverse(),
+            'shift': (target) => target.shift(),
+            'shift x3': (target) => [target.shift(), target.shift(), target.shift()],
+            'splice grow': (target) => target.splice(2, 1, 'a', 'b', 'c'),
+            'splice grow past end': (target) => target.splice(8, 0, 'a', 'b', 'c', 'd'),
+            'splice insert': (target) => target.splice(4, 0, 'a'),
+            'splice remove': (target) => target.splice(1, 4),
+            'splice shrink': (target) => target.splice(0, 5, 'a'),
+            'unshift': (target) => target.unshift('a', undefined, 'b')
+        };
+
+    for (let name in operations) {
+        it(name, () => {
+            let { arr, plain } = build();
+
+            same(arr, plain);
+
+            let a = operations[name](arr),
+                b = operations[name](plain);
+
+            if (name !== 'reverse') {
+                expect(a).toEqual(b);
+            }
+
+            same(arr, plain);
+        });
+    }
+
+    it('reverse of an odd and an even length', () => {
+        for (let n of [4, 5]) {
+            let arr = new ReactiveArray<unknown>(),
+                plain: unknown[] = [];
+
+            arr[0] = plain[0] = undefined;
+            arr[n - 1] = plain[n - 1] = 'end';
+
+            arr.reverse();
+            plain.reverse();
+
+            same(arr, plain);
+        }
+    });
+});

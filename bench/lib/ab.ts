@@ -324,6 +324,74 @@ let cases: Case[] = [
             }
         },
         {
+            name: 'array: unshift 1 + shift (100 items, no listeners)',
+            setup: ({ ReactiveArray }) => {
+                let items: number[] = [];
+
+                for (let i = 0; i < 100; i++) {
+                    items.push(i);
+                }
+
+                let arr = new ReactiveArray(items);
+
+                return () => {
+                    arr.unshift(1);
+                    arr.shift();
+                };
+            }
+        },
+        {
+            name: 'array: splice insert 1 + remove 1 (100 items, no listeners)',
+            setup: ({ ReactiveArray }) => {
+                let items: number[] = [];
+
+                for (let i = 0; i < 100; i++) {
+                    items.push(i);
+                }
+
+                let arr = new ReactiveArray(items);
+
+                return () => {
+                    arr.splice(10, 0, 1);
+                    arr.splice(10, 1);
+                };
+            }
+        },
+        {
+            name: 'array: reverse 100 items (no listeners)',
+            setup: ({ ReactiveArray }) => {
+                let items: number[] = [];
+
+                for (let i = 0; i < 100; i++) {
+                    items.push(i);
+                }
+
+                let arr = new ReactiveArray(items);
+
+                return () => {
+                    arr.reverse();
+                };
+            }
+        },
+        {
+            name: 'array: sort 100 items (no listeners)',
+            setup: ({ ReactiveArray }) => {
+                let items: number[] = [];
+
+                for (let i = 0; i < 100; i++) {
+                    items.push((i * 37) % 100);
+                }
+
+                let arr = new ReactiveArray(items),
+                    flip = 1;
+
+                return () => {
+                    flip = -flip;
+                    arr.sort((a: number, b: number) => (a - b) * flip);
+                };
+            }
+        },
+        {
             name: 'array: splice replace 1 (8 items, no listeners)',
             setup: ({ ReactiveArray }) => {
                 let arr = new ReactiveArray([0, 1, 2, 3, 4, 5, 6, 7]),
@@ -341,6 +409,34 @@ let cases: Case[] = [
 
                 for (let i = 0; i < 100; i++) {
                     items.push(i);
+                }
+
+                return () => {
+                    new ReactiveArray(items).clear();
+                };
+            }
+        },
+        {
+            name: 'array: create 100 reactive objects + clear',
+            setup: ({ ReactiveArray, ReactiveObject }) => {
+                let items: unknown[] = [];
+
+                for (let i = 0; i < 100; i++) {
+                    items.push(new ReactiveObject(null));
+                }
+
+                return () => {
+                    new ReactiveArray(items).clear();
+                };
+            }
+        },
+        {
+            name: 'array: create 100 plain objects + clear',
+            setup: ({ ReactiveArray }) => {
+                let items: unknown[] = [];
+
+                for (let i = 0; i < 100; i++) {
+                    items.push({ id: i });
                 }
 
                 return () => {
