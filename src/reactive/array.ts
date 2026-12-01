@@ -146,6 +146,16 @@ function rank<T>(array: T[], fn?: (a: T, b: T) => number) {
     }
 }
 
+// Array.prototype.sort's comparison when none is given: the values' string forms, by code unit
+function stringwise(a: unknown, b: unknown) {
+    // oxlint-disable-next-line typescript/restrict-template-expressions -- ToString as the builtin applies it (a symbol throws, String() would not)
+    let x = `${a}`,
+        // oxlint-disable-next-line typescript/restrict-template-expressions -- as above
+        y = `${b}`;
+
+    return x < y ? -1 : x > y ? 1 : 0;
+}
+
 // Derived arrays (splice removals, map/filter/slice) must be plain Arrays: species-creating a
 // ReactiveArray runs the reactive constructor per call and seeds _length from the length argument.
 // V8 runs Array.prototype mutators on its generic path for an instance whose prototype is not
@@ -580,36 +590,53 @@ class ReactiveArray<T> extends Array<T> {
             rank(this, fn);
         }
         else {
-            let n = this.length,
+            let compare = fn ?? stringwise,
+                n = this.length,
                 // oxlint-disable-next-line unicorn/no-new-array -- preallocated to n, every slot is written next
-                before = new Array(n) as T[];
+                before = new Array(n) as T[],
+                order: number[] = [],
+                stored = 0;
 
+            // The indices of the values sort, so the order comes out of the sort itself; undefineds and holes are
+            // never compared, as the builtin never compares them
             for (let i = 0; i < n; i++) {
-                before[i] = this[i];
-            }
+                let value = this[i];
 
-            rank(this, fn);
+                before[i] = value;
 
-            let buckets = new Map<T, { indices: number[]; next: number }>(),
-                // oxlint-disable-next-line unicorn/no-new-array -- preallocated to n, every slot is written next
-                order = new Array(n);
-
-            for (let i = 0; i < n; i++) {
-                let value = before[i],
-                    bucket = buckets.get(value);
-
-                if (bucket === undefined) {
-                    buckets.set(value, { indices: [i], next: 0 });
+                if (value !== undefined) {
+                    order.push(i);
                 }
-                else {
-                    bucket.indices.push(i);
+                else if (i in this) {
+                    stored++;
                 }
             }
 
-            for (let i = 0; i < n; i++) {
-                let bucket = buckets.get(this[i])!;
+            order.sort((a, b) => compare(before[a], before[b]));
 
-                order[i] = bucket.indices[bucket.next++];
+            let m = order.length;
+
+            for (let i = 0; i < m; i++) {
+                this[i] = before[order[i]];
+            }
+
+            // Undefineds then holes end the array, as the builtin leaves them. The order does not tell a hole from an
+            // undefined: their slots report the indices both came from, in index order.
+            if (m < n) {
+                for (let i = m, end = m + stored; i < end; i++) {
+                    this[i] = undefined as T;
+                }
+
+                for (let i = m + stored; i < n; i++) {
+                    // oxlint-disable-next-line typescript/no-array-delete -- holes sort to the end, as the builtin leaves them
+                    delete this[i];
+                }
+
+                for (let i = 0; i < n; i++) {
+                    if (before[i] === undefined) {
+                        order.push(i);
+                    }
+                }
             }
 
             this.dispatch('sort', { order });
