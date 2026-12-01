@@ -392,6 +392,62 @@ let cases: Case[] = [
             }
         },
         {
+            name: 'array: sort 1000 distinct objects (sort listener)',
+            setup: ({ ReactiveArray }) => {
+                let items: unknown[] = [];
+
+                for (let i = 0; i < 1000; i++) {
+                    items.push({ id: (i * 37) % 1000 });
+                }
+
+                let arr = new ReactiveArray(items),
+                    flip = 1,
+                    sink = 0;
+
+                arr.on('sort', (e: { order: number[] }) => { sink += e.order.length; });
+
+                return () => {
+                    flip = -flip;
+                    arr.sort((a: { id: number }, b: { id: number }) => (a.id - b.id) * flip);
+                };
+            }
+        },
+        {
+            name: 'array: sort 1000 numbers, 10 distinct (sort listener)',
+            setup: ({ ReactiveArray }) => {
+                let items: number[] = [];
+
+                for (let i = 0; i < 1000; i++) {
+                    items.push((i * 37) % 10);
+                }
+
+                let arr = new ReactiveArray(items),
+                    flip = 1,
+                    sink = 0;
+
+                arr.on('sort', (e: { order: number[] }) => { sink += e.order.length; });
+
+                return () => {
+                    flip = -flip;
+                    arr.sort((a: number, b: number) => (a - b) * flip);
+                };
+            }
+        },
+        {
+            name: 'array: concat 100 items onto empty (no listeners)',
+            setup: ({ ReactiveArray }) => {
+                let items: number[] = [];
+
+                for (let i = 0; i < 100; i++) {
+                    items.push(i);
+                }
+
+                return () => {
+                    new ReactiveArray<number>().concat(items);
+                };
+            }
+        },
+        {
             name: 'array: splice replace 1 (8 items, no listeners)',
             setup: ({ ReactiveArray }) => {
                 let arr = new ReactiveArray([0, 1, 2, 3, 4, 5, 6, 7]),
