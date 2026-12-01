@@ -71,8 +71,11 @@ function dispose(value: unknown) {
 
 // One element move of Array.prototype's algorithms: a hole moves as a hole
 function move<T>(array: T[], from: number, to: number) {
-    if (from in array) {
-        array[to] = array[from];
+    let value = array[from];
+
+    // Only an undefined read can be a hole
+    if (value !== undefined || from in array) {
+        array[to] = value;
     }
     else {
         // oxlint-disable-next-line typescript/no-array-delete -- a hole must move as a hole, as the builtin does
@@ -527,7 +530,7 @@ class ReactiveArray<T> extends Array<T> {
     reverse() {
         for (let lower = 0, upper = this.length - 1; lower < upper; lower++, upper--) {
             let value = this[lower],
-                within = lower in this;
+                within = value !== undefined || lower in this;
 
             move(this, upper, lower);
 
