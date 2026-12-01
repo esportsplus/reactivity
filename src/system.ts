@@ -384,6 +384,12 @@ function pull<T>(node: Computed<T>): void {
         }
     }
 
+    // Validated since the last write: update() would only clear the notify bits
+    if (node.gv === writes) {
+        node.state &= ~STATE_NOTIFY_MASK;
+        return;
+    }
+
     let o = observer;
 
     // Cleared rather than restored: an outer pull then merely fails to skip, which is only a re-run
