@@ -443,7 +443,7 @@ let cases: Case[] = [
                 }
 
                 return () => {
-                    new ReactiveArray<number>().concat(items);
+                    new ReactiveArray().concat(items);
                 };
             }
         },
