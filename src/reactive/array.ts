@@ -396,8 +396,24 @@ class ReactiveArray<T> extends Array<T> {
     }
 
     dispose() {
-        while (this.length) {
-            dispose(super.pop());
+        let length;
+
+        while ((length = this.length)) {
+            let i = length - 1;
+
+            // Only a reactive object has anything to dispose: the plain values after the last one go in one
+            // truncation, so it still sees the array shortened past it
+            while (i >= 0 && !isReactiveObject(this[i])) {
+                i--;
+            }
+
+            if (i !== length - 1) {
+                this.length = i + 1;
+            }
+
+            if (i >= 0) {
+                (super.pop() as { dispose(): void }).dispose();
+            }
         }
 
         write(this._length, 0);
