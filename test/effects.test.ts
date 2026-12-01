@@ -434,4 +434,41 @@ describe('deferred inner effects', () => {
         expect(outer).toBe(1);
         expect(applied).toEqual([true]);
     });
+
+    it('a parent that reads its inner effect gets its value, once, and follows it', async () => {
+        let inner = 0,
+            other = signal(0),
+            outer = 0,
+            s = signal(1),
+            seen: (number | undefined)[] = [];
+
+        effect(() => {
+            read(other);
+            outer++;
+
+            if (outer > 20) {
+                return;
+            }
+
+            let doubled = effect(() => {
+                inner++;
+
+                return read(s) * 2;
+            });
+
+            seen.push(read(doubled));
+        });
+
+        await Promise.resolve();
+        await Promise.resolve();
+
+        expect(seen).toEqual([2]);
+        expect(outer).toBe(1);
+        expect(inner).toBe(1);
+
+        write(s, 2);
+        await waitFor(() => seen.length === 2, 'the parent re-runs');
+
+        expect(seen).toEqual([2, 4]);
+    });
 });

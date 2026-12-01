@@ -817,7 +817,7 @@ function makeComputed<T>(fn: Computed<T>['fn'], eager: boolean = false): Compute
         else if (eager) {
             // computed() must know fn's return type to pick sync vs async. This probe runs BEFORE
             // link(), so self has no subs yet — recompute's propagate is a no-op and cannot
-            // re-run the parent. Deferring here (as effect() still does) would leave value unset.
+            // re-run the parent. Deferring here (as effect() still does) would leave the type unknown until it ran.
             self.height = observer.height + 1;
             recompute(self);
             link(self, observer);
@@ -825,8 +825,11 @@ function makeComputed<T>(fn: Computed<T>['fn'], eager: boolean = false): Compute
         else {
             // Deferred, so not linked: the parent has not read a value, and the creation run setting one later is
             // no change it depends on. Linked, that run would re-run the parent, whose re-run creates another node,
-            // looping. A parent that reads the node links through read().
+            // looping. A parent that reads the node links through read(), whose pull must then run it: a node
+            // that never ran has no notify bits and a write version that can match, so mark it dirty and unversioned.
+            self.gv = -1;
             self.height = observer.height + 1;
+            self.state |= STATE_DIRTY;
             insertIntoHeap(self);
             schedule();
         }
