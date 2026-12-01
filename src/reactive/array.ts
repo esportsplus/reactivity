@@ -205,8 +205,13 @@ class ReactiveArray<T> extends Array<T> {
             write(this._length, i + 1);
         }
 
-        this.dispatch('set', { index: i, item: value });
-        this.record({ index: i, item: value, op: 'set' });
+        if (this.listeners.set !== undefined) {
+            this.dispatch('set', { index: i, item: value });
+        }
+
+        if (this.batched !== null) {
+            this.record({ index: i, item: value, op: 'set' });
+        }
         dispose(prev);
     }
 
@@ -293,8 +298,13 @@ class ReactiveArray<T> extends Array<T> {
     clear() {
         this.dispose();
         write(this._length, 0);
-        this.dispatch('clear');
-        this.record({ op: 'clear' });
+        if (this.listeners.clear !== undefined) {
+            this.dispatch('clear');
+        }
+
+        if (this.batched !== null) {
+            this.record({ op: 'clear' });
+        }
     }
 
     concat(...items: ConcatArray<T>[]): ReactiveArray<T>;
@@ -321,8 +331,13 @@ class ReactiveArray<T> extends Array<T> {
 
         if (added.length) {
             write(this._length, this.length);
-            this.dispatch('concat', { items: added });
-            this.record({ items: added, op: 'concat' });
+            if (this.listeners.concat !== undefined) {
+                this.dispatch('concat', { items: added });
+            }
+
+            if (this.batched !== null) {
+                this.record({ items: added, op: 'concat' });
+            }
         }
 
         return this;
@@ -458,8 +473,13 @@ class ReactiveArray<T> extends Array<T> {
 
         dispose(item);
         write(this._length, this.length);
-        this.dispatch('pop', { item });
-        this.record({ item, op: 'pop' });
+        if (this.listeners.pop !== undefined) {
+            this.dispatch('pop', { item });
+        }
+
+        if (this.batched !== null) {
+            this.record({ item, op: 'pop' });
+        }
 
         return item;
     }
@@ -477,8 +497,13 @@ class ReactiveArray<T> extends Array<T> {
 
         write(this._length, length);
 
-        this.dispatch('push', { items });
-        this.record({ items, op: 'push' });
+        if (this.listeners.push !== undefined) {
+            this.dispatch('push', { items });
+        }
+
+        if (this.batched !== null) {
+            this.record({ items, op: 'push' });
+        }
 
         return length;
     }
@@ -499,8 +524,13 @@ class ReactiveArray<T> extends Array<T> {
             }
         }
 
-        this.dispatch('reverse');
-        this.record({ op: 'reverse' });
+        if (this.listeners.reverse !== undefined) {
+            this.dispatch('reverse');
+        }
+
+        if (this.batched !== null) {
+            this.record({ op: 'reverse' });
+        }
 
         return this;
     }
@@ -515,8 +545,13 @@ class ReactiveArray<T> extends Array<T> {
         place(this, 0, 1, []);
         dispose(item);
         write(this._length, this.length);
-        this.dispatch('shift', { item });
-        this.record({ item, op: 'shift' });
+        if (this.listeners.shift !== undefined) {
+            this.dispatch('shift', { item });
+        }
+
+        if (this.batched !== null) {
+            this.record({ item, op: 'shift' });
+        }
 
         return item;
     }
@@ -590,8 +625,13 @@ class ReactiveArray<T> extends Array<T> {
                 dispose(removed[i]);
             }
 
-            this.dispatch('splice', { deleteCount: count, items, start: resolved });
-            this.record({ deleteCount: count, items, op: 'splice', start: resolved });
+            if (this.listeners.splice !== undefined) {
+                this.dispatch('splice', { deleteCount: count, items, start: resolved });
+            }
+
+            if (this.batched !== null) {
+                this.record({ deleteCount: count, items, op: 'splice', start: resolved });
+            }
         }
 
         return removed;
@@ -607,8 +647,13 @@ class ReactiveArray<T> extends Array<T> {
         let length = this.length;
 
         write(this._length, length);
-        this.dispatch('unshift', { items });
-        this.record({ items, op: 'unshift' });
+        if (this.listeners.unshift !== undefined) {
+            this.dispatch('unshift', { items });
+        }
+
+        if (this.batched !== null) {
+            this.record({ items, op: 'unshift' });
+        }
 
         return length;
     }
