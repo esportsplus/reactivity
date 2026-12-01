@@ -1030,9 +1030,28 @@ const effect = <T>(fn: Computed<T>['fn'], apply?: (value: T, prev: T | undefined
     let c = makeComputed<T | undefined>(
             apply
                 ? (o) => {
-                    let v = fn(o);
+                    let v = fn(o),
+                        self = observer;
 
-                    untrack(() => apply(v, prev));
+                    // untrack(), spelled out: a closure per run costs more than the apply it would wrap
+                    if (self === null) {
+                        apply(v, prev);
+                    }
+                    else {
+                        let s = scope;
+
+                        observer = null;
+                        scope = self;
+
+                        try {
+                            apply(v, prev);
+                        }
+                        finally {
+                            observer = self;
+                            scope = s;
+                        }
+                    }
+
                     prev = v;
 
                     return v;
