@@ -523,7 +523,8 @@ let cases: Case[] = [
                     arr.reverse();
                 };
             }
-        }
+        },
+        ...sorts()
     ];
 
 
@@ -536,6 +537,64 @@ function median(values: number[]): number {
         mid = sorted.length >> 1;
 
     return sorted.length % 2 ? sorted[mid] : (sorted[mid - 1] + sorted[mid]) / 2;
+}
+
+// sort() at 10, 100 and 1000 items of each kind, with no listener, a sort listener and a batch listener; the
+// comparator flips every call, so each sort reorders the whole array
+function sorts(): Case[] {
+    let kinds = {
+            // n / 10 distinct values, 3 at 10 items
+            'numbers with duplicates': {
+                compare: (a: number, b: number) => a - b,
+                item: (i: number, n: number) => (i * 37) % Math.max(n / 10, 3)
+            },
+            'objects': {
+                compare: (a: { id: number }, b: { id: number }) => a.id - b.id,
+                item: (i: number, n: number) => ({ id: (i * 37) % n })
+            }
+        },
+        result: Case[] = [];
+
+    for (let n of [10, 100, 1000]) {
+        for (let kind in kinds) {
+            let { compare, item } = kinds[kind as keyof typeof kinds];
+
+            for (let listener of ['no listeners', 'sort listener', 'batch listener']) {
+                result.push({
+                    name: `array: sort ${n} ${kind} (${listener})`,
+                    setup: ({ flush, ReactiveArray }) => {
+                        let items: unknown[] = [];
+
+                        for (let i = 0; i < n; i++) {
+                            items.push(item(i, n));
+                        }
+
+                        let arr = new ReactiveArray(items),
+                            flip = 1,
+                            sink = 0;
+
+                        if (listener === 'sort listener') {
+                            arr.on('sort', (e: { order: number[] }) => { sink += e.order.length; });
+                        }
+                        else if (listener === 'batch listener') {
+                            arr.on('batch', (ops: unknown[]) => { sink += ops.length; });
+                        }
+
+                        return () => {
+                            flip = -flip;
+                            arr.sort((a: never, b: never) => compare(a, b) * flip);
+
+                            if (listener === 'batch listener') {
+                                flush();
+                            }
+                        };
+                    }
+                });
+            }
+        }
+    }
+
+    return result;
 }
 
 function time(fn: VoidFunction, iterations: number): number {
