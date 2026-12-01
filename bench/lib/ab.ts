@@ -471,6 +471,10 @@ let cases: Case[] = [
     ];
 
 
+function drain(): Promise<void> {
+    return new Promise((r) => setTimeout(r, 0));
+}
+
 function median(values: number[]): number {
     let sorted = values.toSorted((a, b) => a - b),
         mid = sorted.length >> 1;
@@ -504,22 +508,26 @@ async function child(directory: string, filter: string) {
             samples: number[] = [],
             warm = performance.now();
 
+        // Every batch is followed by a macrotask, so the stabilize microtasks a write queues are drained
+        // rather than piling up across samples
         while (performance.now() - warm < WARMUP_MS) {
             time(fn, 1000);
+            await drain();
         }
 
         while (time(fn, iterations) < SAMPLE_MS * 1e6) {
             iterations *= 2;
+            await drain();
         }
 
         for (let j = 0; j < SAMPLES; j++) {
+            await drain();
             samples.push(time(fn, iterations) / iterations);
         }
 
         result[name] = median(samples);
 
-        // Let microtask-scheduled work from this case finish before the next one is set up
-        await new Promise((r) => setTimeout(r, 0));
+        await drain();
     }
 
     process.stdout.write(JSON.stringify(result));
