@@ -367,3 +367,71 @@ describe('scheduling from a top-level creation run', () => {
         await waitFor(() => inner === 1, 'the inner effect runs');
     });
 });
+
+
+describe('deferred inner effects', () => {
+    // The parent tracks a dependency before creating the inner effect, so the inner effect's creation run is deferred.
+    // That run sets its first value; it must not count as a change the parent depends on, or the parent re-runs,
+    // creates a new inner effect, and loops. The guard ends such a loop so a regression fails instead of hanging.
+    it('an inner effect returning a value does not re-run its parent', async () => {
+        let inner = 0,
+            outer = 0,
+            s = signal(0);
+
+        effect(() => {
+            read(s);
+            outer++;
+
+            if (outer > 20) {
+                return;
+            }
+
+            effect(() => {
+                inner++;
+
+                return true;
+            });
+        });
+
+        await waitFor(() => inner >= 1, 'the inner effect runs');
+        await Promise.resolve();
+        await Promise.resolve();
+
+        expect(outer).toBe(1);
+        expect(inner).toBe(1);
+
+        write(s, 1);
+        await waitFor(() => outer === 2, 'the parent re-runs on its own dependency');
+        await Promise.resolve();
+        await Promise.resolve();
+
+        expect(outer).toBe(2);
+        expect(inner).toBe(2);
+    });
+
+    it('an inner effect with an apply phase does not re-run its parent', async () => {
+        let applied: boolean[] = [],
+            outer = 0,
+            path = signal('/');
+
+        effect(() => {
+            read(path);
+            outer++;
+
+            if (outer > 20) {
+                return;
+            }
+
+            effect(() => read(path) === '/', (home) => {
+                applied.push(home);
+            });
+        });
+
+        await waitFor(() => applied.length >= 1, 'the inner effect applies');
+        await Promise.resolve();
+        await Promise.resolve();
+
+        expect(outer).toBe(1);
+        expect(applied).toEqual([true]);
+    });
+});

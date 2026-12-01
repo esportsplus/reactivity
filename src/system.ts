@@ -812,21 +812,25 @@ function makeComputed<T>(fn: Computed<T>['fn'], eager: boolean = false): Compute
         if (observer.depsTail === null) {
             self.height = observer.height;
             recompute(self);
+            link(self, observer);
         }
         else if (eager) {
             // computed() must know fn's return type to pick sync vs async. This probe runs BEFORE
-            // link() below, so self has no subs yet — recompute's propagate is a no-op and cannot
+            // link(), so self has no subs yet — recompute's propagate is a no-op and cannot
             // re-run the parent. Deferring here (as effect() still does) would leave value unset.
             self.height = observer.height + 1;
             recompute(self);
+            link(self, observer);
         }
         else {
+            // Deferred, so not linked: the parent has not read a value, and the creation run setting one later is
+            // no change it depends on. Linked, that run would re-run the parent, whose re-run creates another node,
+            // looping. A parent that reads the node links through read().
             self.height = observer.height + 1;
             insertIntoHeap(self);
             schedule();
         }
 
-        link(self, observer);
         own(observer, self as Computed<unknown>);
     }
     else {
