@@ -250,6 +250,18 @@ describe('ReactiveArray sparse arrays match Array', () => {
         });
     }
 
+    it('sort', () => {
+        for (let fn of [undefined, (a: unknown, b: unknown) => (a as number) - (b as number)]) {
+            let { arr, plain } = build();
+
+            arr.on('sort', () => {});
+            arr.sort(fn);
+            plain.sort(fn);
+
+            same(arr, plain);
+        }
+    });
+
     it('reverse of an odd and an even length', () => {
         for (let n of [4, 5]) {
             let arr = new ReactiveArray<unknown>(),
@@ -264,4 +276,247 @@ describe('ReactiveArray sparse arrays match Array', () => {
             same(arr, plain);
         }
     });
+});
+
+
+// A sort reported through 'sort' or 'batch': order[i] is the index, before the sort, of the item now at i
+describe('ReactiveArray sort order', () => {
+    type Compare = ((a: any, b: any) => number) | undefined;
+
+    // A copy of 'items' that keeps its holes
+    let copy = (items: unknown[]) => {
+            let plain: unknown[] = [];
+
+            plain.length = items.length;
+
+            for (let key of Object.keys(items)) {
+                plain[Number(key)] = items[Number(key)];
+            }
+
+            return plain;
+        },
+        indices = (arr: unknown[]) => Object.keys(arr).filter((key) => String(Number(key)) === key),
+        // 'order' is a permutation, and every present slot holds what was at order[i] (a hole reads as undefined)
+        invariant = (arr: ReactiveArray<unknown>, before: unknown[], order: number[]) => {
+            let n = before.length;
+
+            expect(order).toHaveLength(n);
+            expect(order.toSorted((a, b) => a - b)).toEqual(Array.from({ length: n }, (_, i) => i));
+
+            for (let i = 0; i < n; i++) {
+                if (i in arr) {
+                    expect(Object.is(arr[i], before[order[i]]), `index ${i}`).toBe(true);
+                }
+            }
+        },
+        // The order the Map-based implementation reported: equal values (SameValueZero) in index order
+        reference = (before: unknown[], after: unknown[]) => {
+            let buckets = new Map<unknown, number[]>(),
+                order: number[] = [];
+
+            for (let i = 0, n = before.length; i < n; i++) {
+                let bucket = buckets.get(before[i]);
+
+                if (bucket === undefined) {
+                    buckets.set(before[i], [i]);
+                }
+                else {
+                    bucket.push(i);
+                }
+            }
+
+            for (let i = 0, n = after.length; i < n; i++) {
+                order.push(buckets.get(after[i])!.shift()!);
+            }
+
+            return order;
+        },
+        same = (arr: ReactiveArray<unknown>, plain: unknown[]) => {
+            expect(arr.length).toBe(plain.length);
+            expect(indices(arr)).toEqual(indices(plain));
+
+            for (let i = 0, n = plain.length; i < n; i++) {
+                expect(arr[i], `index ${i}`).toBe(plain[i]);
+            }
+        },
+        // Sorts a ReactiveArray of 'items' with one listener of 'via', returning the reported order
+        sort = (items: unknown[], fn: Compare, via: 'batch' | 'sort') => {
+            let arr = new ReactiveArray<unknown>(),
+                before = copy(items),
+                calls: unknown[] = [],
+                order: number[] | null = null;
+
+            for (let key of Object.keys(items)) {
+                arr[Number(key)] = items[Number(key)];
+            }
+
+            arr.length = items.length;
+
+            if (via === 'sort') {
+                arr.on('sort', (e) => { order = e.order; });
+            }
+            else {
+                arr.on('batch', (ops) => {
+                    for (let i = 0, n = ops.length; i < n; i++) {
+                        let op = ops[i];
+
+                        if (op.op === 'sort') {
+                            order = op.order;
+                        }
+                    }
+                });
+            }
+
+            arr.sort(fn && ((a, b) => {
+                calls.push(a, b);
+
+                return fn(a, b);
+            }));
+            flush();
+
+            expect(calls.includes(undefined)).toBe(false);
+
+            return { arr, before, order: order! };
+        };
+
+    let byKey = (a: { k: number }, b: { k: number }) => a.k - b.k,
+        numeric = (a: number, b: number) => a - b,
+        o = { k: 2 },
+        p = { k: 0 },
+        q = { k: 1 };
+
+    let holes = (n: number) => {
+            let items: unknown[] = [];
+
+            items.length = n;
+
+            return items;
+        };
+
+    // Pseudo-random, so a run repeats
+    let random = (seed: number) => () => {
+            seed = (seed * 1103515245 + 12345) & 0x7fffffff;
+
+            return seed / 0x7fffffff;
+        },
+        // 'at' values, with a hole at every i % 7 === 3 and an undefined at every i % 5 === 1
+        sparse = (n: number, at: (i: number) => unknown) => {
+            let items = holes(n);
+
+            for (let i = 0; i < n; i++) {
+                if (i % 7 !== 3) {
+                    items[i] = i % 5 === 1 ? undefined : at(i);
+                }
+            }
+
+            return items;
+        };
+
+    let consistent: Record<string, { fn: Compare; items: unknown[] }> = {
+            'default comparator, numbers': { fn: undefined, items: [10, 9, 1, 100, 2, 9, 1] },
+            'default comparator, strings': { fn: undefined, items: ['pear', 'apple', 'fig', 'apple', 'banana'] },
+            'descending numbers': { fn: (a: number, b: number) => b - a, items: [5, 3, 9, 1, 3, 7, 1, 0] },
+            'empty': { fn: numeric, items: [] },
+            'equal keys, different objects': {
+                fn: byKey,
+                items: [{ k: 1 }, { k: 0 }, { k: 1 }, { k: 2 }, { k: 0 }, { k: 1 }]
+            },
+            'numbers': { fn: numeric, items: [5, 3, 9, 1, 3, 7, 1, 0] },
+            'numbers, 10 distinct of 100': { fn: numeric, items: Array.from({ length: 100 }, (_, i) => (i * 37) % 10) },
+            'objects, same reference repeated': { fn: byKey, items: [o, p, o, q, p, o, { k: 1 }] },
+            'only holes': { fn: numeric, items: holes(3) },
+            'only undefineds': { fn: numeric, items: [undefined, undefined] },
+            'signed zeros, equal to the comparator': { fn: numeric, items: [0, -0, 1, -0, 0] },
+            'sparse numbers': { fn: numeric, items: sparse(30, (i) => (i * 13) % 9) },
+            'sparse numbers, default comparator': { fn: undefined, items: sparse(30, (i) => (i * 13) % 9) },
+            'sparse objects': { fn: byKey, items: sparse(30, (i) => ({ k: (i * 13) % 4 })) }
+        };
+
+    let inconsistent: Record<string, () => (a: any, b: any) => number> = {
+            'always -1': () => () => -1,
+            'always 1': () => () => 1,
+            'NaN': () => () => NaN,
+            'non-transitive': () => (a: { k: number }, b: { k: number }) => (((a.k - b.k) % 3) + 3) % 3 === 1 ? -1 : 1,
+            'random': () => {
+                let next = random(7);
+
+                return () => next() - 0.5;
+            }
+        };
+
+    for (let via of ['sort', 'batch'] as const) {
+        describe(`via ${via}`, () => {
+            for (let name in consistent) {
+                it(`${name}: sorts as Array does, reporting the order the Map did`, () => {
+                    let { fn, items } = consistent[name],
+                        { arr, before, order } = sort(items, fn, via);
+
+                    same(arr, copy(items).sort(fn));
+                    expect(order).toEqual(reference(before, [...arr]));
+                    invariant(arr, before, order);
+                });
+            }
+
+            it('reports undefineds and holes as one group at the end, in index order', () => {
+                let items: unknown[] = [];
+
+                items[1] = undefined;
+                items[2] = 2;
+                items[4] = 1;
+                items.length = 6;
+
+                let { arr, order } = sort(items, numeric, via);
+
+                expect([...arr]).toEqual([1, 2, undefined, undefined, undefined, undefined]);
+                expect(indices(arr)).toEqual(['0', '1', '2']);
+                expect(order).toEqual([4, 2, 0, 1, 3, 5]);
+            });
+
+            // The Map took +0 and -0 for one key, so it reported a -0 sorted ahead of a +0 as the +0's index
+            it('pairs signed zeros the comparator tells apart with where each went', () => {
+                let negative = (v: number) => Object.is(v, -0) ? 0 : 1,
+                    fn = (a: number, b: number) => negative(a) - negative(b),
+                    items = [0, -0, 1, 0, -0],
+                    { arr, before, order } = sort(items, fn, via);
+
+                same(arr, items.toSorted(fn));
+                invariant(arr, before, order);
+                expect(order).toEqual([1, 4, 0, 2, 3]);
+            });
+
+            for (let name in inconsistent) {
+                for (let n of [10, 100, 1000]) {
+                    it(`${name} comparator, ${n} items: a permutation, reported`, () => {
+                        let items = sparse(n, (i) => ({ k: (i * 31) % 17 })),
+                            { arr, before, order } = sort(items, inconsistent[name](), via),
+                            values = items.filter((v) => v !== undefined),
+                            m = values.length;
+
+                        expect(arr.length).toBe(n);
+                        expect(indices(arr)).toHaveLength(indices(items).length);
+                        expect(new Set(arr.slice(0, m))).toEqual(new Set(values));
+
+                        for (let i = m; i < n; i++) {
+                            expect(arr[i], `index ${i}`).toBe(undefined);
+                        }
+
+                        invariant(arr, before, order);
+                    });
+                }
+            }
+
+            it('leaves the array as it was, and reports nothing, when the comparator throws', () => {
+                let arr = new ReactiveArray([3, 1, 2]),
+                    seen: unknown[] = [];
+
+                arr.on(via, (value: unknown) => { seen.push(value); });
+
+                expect(() => arr.sort(() => { throw new Error('compare'); })).toThrow('compare');
+                flush();
+
+                expect([...arr]).toEqual([3, 1, 2]);
+                expect(seen).toEqual([]);
+            });
+        });
+    }
 });
