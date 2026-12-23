@@ -25,7 +25,7 @@ let asyncFactory = new WeakMap<Computed<unknown>, Computed<unknown>>(),
     fresh: (Computed<unknown> | null)[] = [],
     fresh_n = 0,
     // oxlint-disable-next-line unicorn/no-new-array -- preallocated heap; slots are filled by height
-    heap: (Computed<unknown> | undefined)[] = new Array(64),
+    heap = new Array<Computed<unknown> | undefined>(64),
     heap_i = 0,
     // No queued node is lower, so a pass skips the empty buckets under it
     heap_low = Infinity,
@@ -1367,7 +1367,7 @@ signal.selector = <T>(node: Signal<T>, key: T): boolean => {
         return node.value === key;
     }
 
-    let keys = (node.keys ??= new Map()),
+    let keys = (node.keys ??= new Map<T, SelectorSignal<T>>()),
         entry = keys.get(key);
 
     if (entry === undefined) {

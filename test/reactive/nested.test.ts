@@ -211,11 +211,11 @@ describe('nested reactive patterns', () => {
             let obj1 = new ReactiveObject({ value: 1 }) as any,
                 obj2 = new ReactiveObject({ value: 2 }) as any,
                 combined = computed(() => obj1.value + obj2.value),
-                runs = 0,
+                _runs = 0,
                 results: number[] = [];
 
             effect(() => {
-                runs++;
+                _runs++;
                 results.push(read(combined));
             });
 

@@ -330,7 +330,7 @@ class ReactiveArray<T> extends Array<T> {
 
             if (isArray(item)) {
                 for (let j = 0, o = item.length; j < o; j++) {
-                    let value = item[j];
+                    let value = item[j] as T;
 
                     added.push(value);
                     this[this.length] = value;

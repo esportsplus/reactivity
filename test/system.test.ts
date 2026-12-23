@@ -769,12 +769,12 @@ describe('globalVersion fast path', () => {
     });
 
     it('a fresh signal write invalidates the fast path (no stale skip across a settle boundary)', async () => {
-        let cRuns = 0,
+        let _cRuns = 0,
             s = signal(1),
             seen: number[] = [];
 
         let c = computed(() => {
-                cRuns++;
+                _cRuns++;
 
                 return read(s) * 2;
             });

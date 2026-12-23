@@ -37,4 +37,4 @@ function reactive<T>(input: T): Reactive<T> {
 
 
 export default reactive;
-export { reactive, ReactiveArray, ReactiveObject };
+export { ReactiveArray, ReactiveObject };

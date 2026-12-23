@@ -609,6 +609,7 @@ describe('index transform', () => {
             single = 0,
             counted = new Proxy(checker, {
                 get(target, key) {
+                    // oxlint-disable-next-line standards/no-reflect-get -- a proxy trap, it forwards any key
                     let value = Reflect.get(target, key);
 
                     if (key !== 'getTypeAtLocation' || typeof value !== 'function') {
@@ -635,9 +636,11 @@ describe('index transform', () => {
 describe('plugins', () => {
     it('tsc plugin is defined', async () => {
         expect(tscPlugin).toBeDefined();
+        expect(tscPlugin).toBeTypeOf('function');
     });
 
     it('vite plugin is defined', async () => {
         expect(vitePlugin).toBeDefined();
+        expect(vitePlugin).toBeTypeOf('function');
     });
 });

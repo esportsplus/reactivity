@@ -26,7 +26,7 @@ class ReactiveObject<T extends Record<PropertyKey, unknown>> {
 
                 defineProperty(this, key, {
                     enumerable: true,
-                    get: () => read(node)
+                    get: () => read(node) as unknown
                 });
 
                 continue;

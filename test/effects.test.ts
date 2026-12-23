@@ -152,11 +152,11 @@ describe('effect patterns', () => {
             let obj1 = new ReactiveObject({ x: 1 }) as any,
                 obj2 = new ReactiveObject({ y: 2 }) as any,
                 obj3 = new ReactiveObject({ z: 3 }) as any,
-                runs = 0,
+                _runs = 0,
                 sums: number[] = [];
 
             effect(() => {
-                runs++;
+                _runs++;
                 sums.push(obj1.x + obj2.y + obj3.z);
             });
 
@@ -183,11 +183,11 @@ describe('effect patterns', () => {
     describe('effect with reactive array', () => {
         it('effect tracks array length changes', async () => {
             let arr = new ReactiveArray([1, 2, 3]),
-                runs = 0,
+                _runs = 0,
                 lengths: number[] = [];
 
             effect(() => {
-                runs++;
+                _runs++;
                 lengths.push(arr.$length);
             });
 

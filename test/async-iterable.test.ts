@@ -252,6 +252,7 @@ describe('asyncComputed AsyncIterable support', () => {
             stopRoot();
 
             await tick();
+            // oxlint-disable-next-line standards/no-fixed-sleep -- a turn of the event loop, unhandled rejections are reported after it
             await new Promise((resolve) => setTimeout(resolve, 0));
 
             expect(unhandled).toEqual([]);

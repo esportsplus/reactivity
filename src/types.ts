@@ -28,7 +28,7 @@ interface Computed<T> {
 }
 
 type ComputedResult<T> =
-    T extends Promise<any> | AsyncIterable<any>
+    T extends Promise<unknown> | AsyncIterable<unknown>
         ? Computed<Settled<T>> & { pending: Signal<boolean> }
         : Computed<Settled<T>>;
 

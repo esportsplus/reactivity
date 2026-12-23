@@ -51,10 +51,10 @@ let cases: Case[] = [
             name: 'system: create + dispose effect with apply',
             setup: ({ dispose, effect, read, signal }) => {
                 let s = signal(0),
-                    sink = 0;
+                    _sink = 0;
 
                 return () => {
-                    dispose(effect(() => read(s), (v: number) => { sink += v; }));
+                    dispose(effect(() => read(s), (v: number) => { _sink += v; }));
                 };
             }
         },
@@ -63,9 +63,9 @@ let cases: Case[] = [
             setup: ({ effect, flush, read, signal, write }) => {
                 let i = 0,
                     s = signal(0),
-                    sink = 0;
+                    _sink = 0;
 
-                effect(() => read(s), (v: number) => { sink += v; });
+                effect(() => read(s), (v: number) => { _sink += v; });
 
                 return () => {
                     write(s, ++i);
@@ -222,11 +222,11 @@ let cases: Case[] = [
             setup: ({ effect, flush, onCleanup, read, signal, write }) => {
                 let i = 0,
                     s = signal(0),
-                    sink = 0;
+                    _sink = 0;
 
                 effect(() => {
                     read(s);
-                    onCleanup(() => { sink++; });
+                    onCleanup(() => { _sink++; });
                 });
 
                 return () => {
@@ -259,9 +259,9 @@ let cases: Case[] = [
             setup: ({ ReactiveArray }) => {
                 let arr = new ReactiveArray([0, 1, 2, 3, 4, 5, 6, 7]),
                     i = 0,
-                    sink = 0;
+                    _sink = 0;
 
-                arr.on('set', (e: { index: number }) => { sink += e.index; });
+                arr.on('set', (e: { index: number }) => { _sink += e.index; });
 
                 return () => {
                     arr.$set(i & 7, ++i);
@@ -273,9 +273,9 @@ let cases: Case[] = [
             setup: ({ flush, ReactiveArray }) => {
                 let arr = new ReactiveArray([0, 1, 2, 3, 4, 5, 6, 7]),
                     i = 0,
-                    sink = 0;
+                    _sink = 0;
 
-                arr.on('batch', (ops: unknown[]) => { sink += ops.length; });
+                arr.on('batch', (ops: unknown[]) => { _sink += ops.length; });
 
                 return () => {
                     arr.$set(i & 7, ++i);
@@ -301,10 +301,10 @@ let cases: Case[] = [
             name: 'array: push 1 + pop (push + pop listeners)',
             setup: ({ ReactiveArray }) => {
                 let arr = new ReactiveArray([0, 1, 2, 3, 4, 5, 6, 7]),
-                    sink = 0;
+                    _sink = 0;
 
-                arr.on('pop', () => { sink++; });
-                arr.on('push', () => { sink++; });
+                arr.on('pop', () => { _sink++; });
+                arr.on('push', () => { _sink++; });
 
                 return () => {
                     arr.push(1);
@@ -402,9 +402,9 @@ let cases: Case[] = [
 
                 let arr = new ReactiveArray(items),
                     flip = 1,
-                    sink = 0;
+                    _sink = 0;
 
-                arr.on('sort', (e: { order: number[] }) => { sink += e.order.length; });
+                arr.on('sort', (e: { order: number[] }) => { _sink += e.order.length; });
 
                 return () => {
                     flip = -flip;
@@ -423,9 +423,9 @@ let cases: Case[] = [
 
                 let arr = new ReactiveArray(items),
                     flip = 1,
-                    sink = 0;
+                    _sink = 0;
 
-                arr.on('sort', (e: { order: number[] }) => { sink += e.order.length; });
+                arr.on('sort', (e: { order: number[] }) => { _sink += e.order.length; });
 
                 return () => {
                     flip = -flip;
@@ -571,13 +571,13 @@ function sorts(): Case[] {
 
                         let arr = new ReactiveArray(items),
                             flip = 1,
-                            sink = 0;
+                            _sink = 0;
 
                         if (listener === 'sort listener') {
-                            arr.on('sort', (e: { order: number[] }) => { sink += e.order.length; });
+                            arr.on('sort', (e: { order: number[] }) => { _sink += e.order.length; });
                         }
                         else if (listener === 'batch listener') {
-                            arr.on('batch', (ops: unknown[]) => { sink += ops.length; });
+                            arr.on('batch', (ops: unknown[]) => { _sink += ops.length; });
                         }
 
                         return () => {
