@@ -21,10 +21,18 @@ let asyncFactory = new WeakMap<Computed<unknown>, Computed<unknown>>(),
     depth = 0,
     disposeHead: Walk | null = null,
     draining = false,
+    // Queued nodes the last heap walk of pull() has not marked, tracked only once 'walked'
+    fresh: (Computed<unknown> | null)[] = [],
+    fresh_n = 0,
     // oxlint-disable-next-line unicorn/no-new-array -- preallocated heap; slots are filled by height
     heap: (Computed<unknown> | undefined)[] = new Array(64),
     heap_i = 0,
+    // No queued node is lower, so a pass skips the empty buckets under it
+    heap_low = Infinity,
     heap_n = 0,
+    // The heights queued behind the running pass: all the next one has to visit
+    heap_nextHigh = 0,
+    heap_nextLow = Infinity,
     linkPoolHead: Link | null = null,
     microtask = queueMicrotask,
     notified = false,
@@ -36,6 +44,8 @@ let asyncFactory = new WeakMap<Computed<unknown>, Computed<unknown>>(),
     stabilizer = STABILIZER_IDLE,
     version = 0,
     walkPoolHead: Walk | null = null,
+    // pull() has walked the heap since it was last empty: from then on 'fresh' holds what the next walk has to mark
+    walked = false,
     writes = 0;
 
 
@@ -196,6 +206,10 @@ function insertIntoHeap<T>(computed: Computed<T>) {
 
     computed.state = state | STATE_IN_HEAP;
 
+    if (walked) {
+        fresh[fresh_n++] = computed as Computed<unknown>;
+    }
+
     let height = computed.height,
         heapAtHeight = heap[height];
 
@@ -210,6 +224,10 @@ function insertIntoHeap<T>(computed: Computed<T>) {
         heapAtHeight.prevHeap = computed;
     }
 
+    if (height < heap_low) {
+        heap_low = height;
+    }
+
     if (height > heap_n) {
         heap_n = height;
 
@@ -221,6 +239,45 @@ function insertIntoHeap<T>(computed: Computed<T>) {
     // heap_i is only non-zero inside a pass: a bucket it already scanned needs another pass
     else if (height < heap_i) {
         stabilizer = STABILIZER_RESCHEDULE;
+
+        if (height > heap_nextHigh) {
+            heap_nextHigh = height;
+        }
+
+        if (height < heap_nextLow) {
+            heap_nextLow = height;
+        }
+    }
+}
+
+// Marks every queued node dirty and what depends on it for checking. A node stays marked while it is queued, so a walk
+// after the first visits only what was queued, or lost its mark, since the one before: a run of writes each followed
+// by a read costs what it queues, not the whole heap every time.
+function mark() {
+    notified = true;
+
+    if (walked) {
+        for (let i = 0; i < fresh_n; i++) {
+            let computed = fresh[i]!;
+
+            fresh[i] = null;
+
+            if (computed.state & STATE_IN_HEAP) {
+                notify(computed, STATE_DIRTY);
+            }
+        }
+
+        fresh_n = 0;
+
+        return;
+    }
+
+    walked = true;
+
+    for (let i = heap_low; i <= heap_n; i++) {
+        for (let computed = heap[i]; computed !== undefined; computed = computed.nextHeap) {
+            notify(computed, STATE_DIRTY);
+        }
     }
 }
 
@@ -375,18 +432,12 @@ function own(owner: Computed<unknown>, child: Computed<unknown>) {
 // let propagate() skip re-queueing the caller: it receives the fresh value when this returns.
 function pull<T>(node: Computed<T>): void {
     if (!notified) {
-        notified = true;
-
-        for (let i = 0; i <= heap_n; i++) {
-            for (let computed = heap[i]; computed !== undefined; computed = computed.nextHeap) {
-                notify(computed, STATE_DIRTY);
-            }
-        }
+        mark();
     }
 
     // Validated since the last write: update() would only clear the notify bits
     if (node.gv === writes) {
-        node.state &= ~STATE_NOTIFY_MASK;
+        unmark(node as Computed<unknown>);
         return;
     }
 
@@ -429,6 +480,35 @@ function propagate<T>(computed: Computed<T>) {
     schedule();
 }
 
+// What the last run created is disposed, so the height reading it took is given back: the next run creates its nodes
+// above this one, and kept, every run that creates and reads a node would climb past the one before without end. A
+// pass standing higher returns to the lowered node, whose new nodes queue right above it.
+function lower(computed: Computed<unknown>) {
+    let height = 0,
+        owner = computed.owner;
+
+    // As at its creation: above the computed or effect that owns it, at the bottom within a root
+    if (owner !== null && owner.fn !== noop) {
+        height = owner.height + 1;
+    }
+
+    for (let link = computed.deps; link !== null; link = link.nextDep) {
+        let dep = link.dep as Computed<unknown>;
+
+        if ((dep.state & (STATE_COMPUTED | STATE_DISPOSED)) === STATE_COMPUTED && dep.height >= height) {
+            height = dep.height + 1;
+        }
+    }
+
+    if (height < computed.height) {
+        computed.height = height;
+
+        if (height < heap_i) {
+            heap_i = height;
+        }
+    }
+}
+
 function recompute<T>(computed: Computed<T>) {
     // One test on the common path: a node neither queued nor paused goes straight to its run
     if (computed.state & (STATE_IN_HEAP | STATE_PAUSED)) {
@@ -443,6 +523,8 @@ function recompute<T>(computed: Computed<T>) {
     }
 
     if (computed.cleanup !== null || computed.owned !== null) {
+        let owned = computed.owned !== null;
+
         // A failing PREVIOUS generation's teardown must not poison this recompute or the stabilize pass
         try {
             cleanup(computed);
@@ -451,6 +533,10 @@ function recompute<T>(computed: Computed<T>) {
             microtask(() => {
                 throw e;
             });
+        }
+
+        if (owned) {
+            lower(computed as Computed<unknown>);
         }
     }
 
@@ -483,6 +569,11 @@ function recompute<T>(computed: Computed<T>) {
     observer = o;
     // fn may have re-queued this node (a tracked read drains pending writes), so heap membership survives
     computed.state = STATE_COMPUTED | flags | (computed.state & (STATE_IN_HEAP | STATE_PAUSED));
+
+    if (walked && computed.state & STATE_IN_HEAP) {
+        fresh[fresh_n++] = computed as Computed<unknown>;
+    }
+
     // Entry snapshot, not current writes: a node whose fn wrote mid-run must stay gv < writes and validate normally
     computed.gv = w;
 
@@ -573,7 +664,12 @@ function stabilize() {
     do {
         stabilizer = STABILIZER_RUNNING;
 
-        for (heap_i = 0; heap_i <= heap_n; heap_i++) {
+        // Drained before the first bucket is picked: what the writes queue can be the lowest
+        if (pendingHead !== null) {
+            drainPending();
+        }
+
+        for (heap_i = heap_low; heap_i <= heap_n; heap_i++) {
             if (pendingHead !== null) {
                 drainPending();
             }
@@ -585,16 +681,41 @@ function stabilize() {
             }
         }
 
-        while (heap_n > 0 && heap[heap_n] === undefined) {
-            heap_n--;
+        // The pass emptied every bucket it reached, which leaves what was queued behind it. heap_n has to be exact: a
+        // write by the highest node queued waits for the next pass, which a pass running on would drain early.
+        while (heap_nextHigh > 0 && heap[heap_nextHigh] === undefined) {
+            heap_nextHigh = heap_nextHigh > heap_nextLow ? heap_nextHigh - 1 : 0;
         }
 
         heap_i = 0;
+        heap_low = heap_nextLow;
+        heap_n = heap_nextHigh;
+        heap_nextHigh = 0;
+        heap_nextLow = Infinity;
     }
     while (pendingHead !== null || stabilizer === STABILIZER_RESCHEDULE);
 
+    if (walked) {
+        while (fresh_n > 0) {
+            fresh[--fresh_n] = null;
+        }
+
+        walked = false;
+    }
+
     stabilizer = STABILIZER_IDLE;
     observer = o;
+}
+
+// A queued node that loses its marks is one the next walk has to visit again
+function unmark(computed: Computed<unknown>) {
+    let state = computed.state;
+
+    computed.state = state & ~STATE_NOTIFY_MASK;
+
+    if (walked && state & STATE_IN_HEAP) {
+        fresh[fresh_n++] = computed;
+    }
 }
 
 // https://github.com/stackblitz/alien-signals/blob/v2.0.3/src/system.ts#L100
@@ -651,7 +772,7 @@ function update<T>(root: Computed<T>): void {
     for (;;) {
         if (!resuming) {
             if (node.gv === w) {
-                node.state &= ~STATE_NOTIFY_MASK;
+                unmark(node);
             }
             else if (node.state & STATE_CHECK) {
                 link = node.deps;
@@ -659,11 +780,11 @@ function update<T>(root: Computed<T>): void {
             }
             else if (node.state & STATE_DIRTY) {
                 recompute(node);
-                node.state &= ~STATE_NOTIFY_MASK;
+                unmark(node);
             }
             else {
                 node.gv = w;
-                node.state &= ~STATE_NOTIFY_MASK;
+                unmark(node);
             }
         }
 
@@ -694,7 +815,7 @@ function update<T>(root: Computed<T>): void {
                 node.gv = w;
             }
 
-            node.state &= ~STATE_NOTIFY_MASK;
+            unmark(node);
             resuming = false;
         }
 
