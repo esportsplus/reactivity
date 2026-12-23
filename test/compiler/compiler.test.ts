@@ -307,6 +307,57 @@ describe('object transform', () => {
         expect(output).toContain('reactive(');
     });
 
+    it('compiles a shorthand property its type proves a signal', async () => {
+        let { output, prepend } = await transformObject(
+            'declare let label: string | null;\ndeclare let size: number;\nlet obj = reactive({ count: 0, label, size });'
+        );
+
+        expect(prepend.length).toBe(1);
+        expect(prepend[0]).toContain(`this.#label = this[${NAMESPACE}.SIGNAL](_p0)`);
+        expect(prepend[0]).toContain(`this.#size = this[${NAMESPACE}.SIGNAL](_p1)`);
+        expect(output).toMatch(/new ReactiveObject_\w+\(label, size\)/);
+    });
+
+    // The runtime empties an array and stops a computed once the effect that made the object re-runs; a class does not
+    it.each([
+        ['is an array', 'reactive({ count: 0, list })'],
+        ['sits beside an array literal', 'reactive({ items: [], size })'],
+        ['sits beside an array by type', 'reactive({ items: list, size })'],
+        ['sits beside a computed', 'reactive({ double: () => size * 2, size })']
+    ])('leaves an object whose shorthand %s to the runtime', async (_, call) => {
+        let { output, prepend } = await transformObject(`declare let list: number[];\ndeclare let size: number;\nlet obj = ${call};`);
+
+        expect(prepend.length).toBe(0);
+        expect(output).toContain(call);
+    });
+
+    // The runtime picks a signal, computed or array by the value; a type that leaves the choice open keeps the call
+    it.each([
+        ['a function', 'declare let value: () => number;'],
+        ['any', 'declare let value: any;'],
+        ['unknown', 'declare let value: unknown;'],
+        ['an array or nothing', 'declare let value: number[] | undefined;'],
+        ['an object, which may hold an array', 'declare let value: object;'],
+        ['a type parameter', 'function f<T>(value: T) {']
+    ])('leaves a shorthand holding %s to the runtime', async (_, declaration) => {
+        let { output, prepend } = await transformObject(`${declaration}\nlet obj = reactive({ a: 1, value });${declaration.endsWith('{') ? '\n}' : ''}`);
+
+        expect(prepend.length).toBe(0);
+        expect(output).toContain('reactive({ a: 1, value })');
+    });
+
+    it('leaves every property of an object with a shorthand to the runtime when one is unproven', async () => {
+        let { prepend } = await transformObject('declare let id: number;\ndeclare let run: () => void;\nlet obj = reactive({ id, on: run });');
+
+        expect(prepend.length).toBe(0);
+    });
+
+    it.each(['__proto__', 'constructor', 'dispose', 'disposers'])('leaves the shorthand %s to the runtime', async (name) => {
+        let { prepend } = await transformObject(`function f(${name}: number) { return reactive({ ${name} }); }`);
+
+        expect(prepend.length).toBe(0);
+    });
+
     it('preserves type parameter', async () => {
         let { output } = await transformObject('let obj = reactive<MyType>({ count: 0 });');
 
@@ -471,6 +522,12 @@ describe('binding resolution (full pipeline)', () => {
         let output = await transformModule('let count = reactive(0);\nlet o = { count };');
 
         expect(output).toContain(`let o = { count: ${NAMESPACE}.read(count) };`);
+    });
+
+    it('passes a shorthand naming a reactive binding as a read of it', async () => {
+        let output = await transformModule('let count = reactive(0);\nlet o = reactive({ count });');
+
+        expect(output).toMatch(new RegExp(`let o =  new ReactiveObject_\\w+\\(${NAMESPACE}\\.read\\(count\\)\\);`));
     });
 
     it('rewrites a use that precedes the declaration in source order', async () => {

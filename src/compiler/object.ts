@@ -1,6 +1,7 @@
 import { ts } from '@esportsplus/typescript';
 import { code, uid } from '@esportsplus/typescript/compiler';
-import type { ReplacementIntent } from '@esportsplus/typescript/compiler';
+import type { ReplacementIntent, Text } from '@esportsplus/typescript/compiler';
+import { kindOf } from './bindings';
 import { NAMESPACE, TYPES } from './constants';
 import type { Bindings, IsReactiveCall } from './types';
 
@@ -8,6 +9,8 @@ import type { Bindings, IsReactiveCall } from './types';
 interface AnalyzedProperty {
     isStatic: boolean;
     key: string;
+    // The property itself when it is a shorthand, whose value is the binding it names
+    shorthand?: ts.ShorthandPropertyAssignment;
     type: TYPES;
     value: ts.Expression;
 }
@@ -21,6 +24,10 @@ interface ReactiveObjectCall {
     classname: string;
     node: ts.CallExpression;
     properties: AnalyzedProperty[];
+    // Whether the call names a shorthand, which compiles only when every property is proven a plain signal. The runtime
+    // decides what a property is by the value it holds, and disposes the object with the effect that made it, which
+    // empties an array and stops a computed; a class does neither, and only for signals is there nothing to tell apart.
+    shorthand: boolean;
     typehint: string | null;
     varname: string | null;
 }
@@ -33,9 +40,27 @@ interface VisitContext {
 }
 
 
+// Keys a class body cannot declare as a private field, or would take from the object's own members
+const RESERVED = new Set(['__proto__', 'constructor', 'dispose', 'disposers']);
+
+
 // Syntax decides every property except a non-literal value, recorded in `typed` as a signal until
 // its type says whether it is an array
 function analyzeProperty(prop: ts.ObjectLiteralElementLike, typed: AnalyzedProperty[]): AnalyzedProperty | null {
+    if (ts.isShorthandPropertyAssignment(prop)) {
+        let name = prop.name as ts.Identifier;
+
+        if (prop.objectAssignmentInitializer || RESERVED.has(name.text)) {
+            return null;
+        }
+
+        let property: AnalyzedProperty = { isStatic: false, key: name.text, shorthand: prop, type: TYPES.Signal, value: name };
+
+        typed.push(property);
+
+        return property;
+    }
+
     if (!ts.isPropertyAssignment(prop)) {
         return null;
     }
@@ -214,6 +239,18 @@ function buildClassCode(classname: string, properties: AnalyzedProperty[], sourc
     `;
 }
 
+// The source the constructor takes for a property. A read of a reactive binding rewrites a shorthand into `key: value`,
+// and the argument is that value.
+function argument({ key, shorthand, value }: AnalyzedProperty, text: Text): string {
+    if (!shorthand) {
+        return text(value);
+    }
+
+    let composed = text(shorthand);
+
+    return composed === key ? key : composed.slice(composed.indexOf(':') + 1).trim();
+}
+
 function isStaticValue(node: ts.Node): boolean {
     return ts.isNumericLiteral(node) ||
         ts.isStringLiteral(node) ||
@@ -257,6 +294,7 @@ function visit(ctx: VisitContext, node: ts.Node): void {
                 classname: uid('ReactiveObject'),
                 node,
                 properties,
+                shorthand: properties.some(property => property.shorthand !== undefined),
                 typehint: node.typeArguments?.[0]?.getText(ctx.sourceFile) ?? null,
                 varname
             });
@@ -281,14 +319,24 @@ export default async (sourceFile: ts.SourceFile, bindings: Bindings, isReactiveC
     // exactly like a literal one; every such value in the file is typed in one request
     if (ctx.typed.length > 0) {
         let types = await bindings.checker.getTypeAtLocation(ctx.typed.map(property => property.value)),
-            arrays = await Promise.all(types.map(async (type) => !!type && (await bindings.checker.isArrayType(type) || await bindings.checker.isTupleType(type))));
+            arrays = await Promise.all(types.map(async (type) => !!type && (await bindings.checker.isArrayType(type) || await bindings.checker.isTupleType(type)))),
+            strict = new Set(ctx.calls.filter(call => call.shorthand).flatMap(call => call.properties)),
+            kinds = await Promise.all(types.map(async (type, i) => type && strict.has(ctx.typed[i]) ? kindOf(bindings.checker, type) : null)),
+            unproven = new Set<AnalyzedProperty>();
 
         for (let i = 0, n = ctx.typed.length; i < n; i++) {
             if (arrays[i]) {
                 ctx.typed[i].isStatic = false;
                 ctx.typed[i].type = TYPES.Array;
             }
+
+            if (strict.has(ctx.typed[i]) && kinds[i] !== TYPES.Signal) {
+                unproven.add(ctx.typed[i]);
+            }
         }
+
+        // Left to the runtime, like a spread
+        ctx.calls = ctx.calls.filter(call => !call.shorthand || call.properties.every(property => property.type === TYPES.Signal && !unproven.has(property)));
     }
 
     let prepend: string[] = [],
@@ -304,7 +352,7 @@ export default async (sourceFile: ts.SourceFile, bindings: Bindings, isReactiveC
                 // Every property but a static signal (baked into its field) is a constructor parameter
                 let args = call.properties
                     .filter(({ isStatic, type }) => typehint || !isStatic || type !== TYPES.Signal)
-                    .map(p => text(p.value))
+                    .map(p => argument(p, text))
                     .join(', ');
 
                 return typehint

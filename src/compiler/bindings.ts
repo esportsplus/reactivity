@@ -336,3 +336,4 @@ const unwrap = (expression: ts.Expression): ts.Expression => {
 
 
 export default { arrays, classify, create, denotes, holds, isReactiveCall, kind, origin, prefetch, unwrap };
+export { kindOf };

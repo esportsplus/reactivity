@@ -82,7 +82,7 @@ this.#source = this[reactivity_u0.REACTIVE_ARRAY](_p2);
         }
     
 
-        class ReactiveObject_1x8s4en1<T extends { 'a'?: unknown, 'items'?: unknown[] }> extends reactivity_u0.ReactiveObject<any> {
+        class ReactiveObject_1x8s4en2<T extends { 'a'?: unknown, 'items'?: unknown[] }> extends reactivity_u0.ReactiveObject<any> {
             #a;
 #items;
 
@@ -118,7 +118,7 @@ let fn = reactivity_u0.computed(total);
 let runtime = reactivity_u0.reactive(list);
 let obj =  new ReactiveObject_1x8s4en0([1, 2], () => 3, list);
 let shorthand = reactivity_u0.reactive({ list });
-let hinted =  new ReactiveObject_1x8s4en1<{ a: number; items: number[] }>(1, []);
+let hinted =  new ReactiveObject_1x8s4en2<{ a: number; items: number[] }>(1, []);
 let spread = reactivity_u0.reactive({ ...{ a: 1 }, b: 2 });
 let method = reactivity_u0.reactive({ m() { return 1; } });
 let arr =  new reactivity_u0.ReactiveArray([1, 2, 3]);
