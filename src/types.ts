@@ -49,7 +49,7 @@ type Reactive<T> = T extends (...args: never[]) => infer R
     ? Settled<R> & { readonly [READONLY]: true }
     : T extends (infer U)[]
         // `$length` / `$set` are what the compiler lowers `.length` and element writes to
-        ? U[] & Pick<ReactiveArray<U>, '$length' | '$set' | 'clear' | 'dispose' | 'on' | 'once'>
+        ? U[] & Pick<ReactiveArray<U>, '$length' | '$set' | 'clear' | 'dispose' | 'on' | 'once' | 'reconcile'>
         : T extends Record<PropertyKey, unknown>
             ? { [K in keyof T]: T[K] extends (infer U)[] ? Reactive<U[]> : T[K]; } & { dispose: VoidFunction }
             : T;

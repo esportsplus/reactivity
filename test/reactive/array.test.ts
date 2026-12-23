@@ -590,6 +590,119 @@ describe('ReactiveArray', () => {
     });
 
 
+    describe('reconcile', () => {
+        // Replays reported changes on a copy, as a renderer does
+        function follow<T>(arr: ReactiveArray<T>) {
+            let copy = [...arr],
+                ops: string[] = [];
+
+            arr.on('batch', (batch) => {
+                for (let op of batch) {
+                    ops.push(op.op);
+
+                    if (op.op === 'splice') {
+                        copy.splice(op.start, op.deleteCount, ...op.items);
+                    }
+                    else if (op.op === 'sort') {
+                        copy = op.order.map((i) => copy[i]);
+                    }
+                    else if (op.op === 'clear') {
+                        copy = [];
+                    }
+                }
+            });
+
+            return { copy: () => copy, ops };
+        }
+
+        it('moves kept items in one sort', () => {
+            let arr = new ReactiveArray(['a', 'b', 'c', 'd']),
+                { copy, ops } = follow(arr);
+
+            expect(arr.reconcile(['d', 'a', 'c', 'b'])).toBe(arr);
+            flush();
+
+            expect([...arr]).toEqual(['d', 'a', 'c', 'b']);
+            expect(copy()).toEqual(['d', 'a', 'c', 'b']);
+            expect(ops).toEqual(['sort']);
+        });
+
+        it('removes, sorts, then inserts', () => {
+            let arr = new ReactiveArray([1, 2, 3, 4, 5]),
+                { copy, ops } = follow(arr);
+
+            arr.reconcile([5, 9, 8, 1, 4, 7]);
+            flush();
+
+            expect([...arr]).toEqual([5, 9, 8, 1, 4, 7]);
+            expect(copy()).toEqual([5, 9, 8, 1, 4, 7]);
+            expect(ops).toEqual(['splice', 'sort', 'splice', 'splice']);
+            expect(arr.$length).toBe(6);
+        });
+
+        it('reports nothing when nothing changed', () => {
+            let arr = new ReactiveArray([1, 2, 3]),
+                { ops } = follow(arr);
+
+            arr.reconcile([1, 2, 3]);
+            flush();
+
+            expect(ops).toEqual([]);
+        });
+
+        it('swaps wholly different items in one splice, and clears for none', () => {
+            let arr = new ReactiveArray([1, 2]),
+                { copy, ops } = follow(arr);
+
+            arr.reconcile([3, 4, 5]);
+            flush();
+            arr.reconcile([]);
+            flush();
+
+            expect(copy()).toEqual([]);
+            expect(arr.length).toBe(0);
+            expect(ops).toEqual(['splice', 'clear']);
+        });
+
+        it('takes itself', () => {
+            let arr = new ReactiveArray([1, 2]);
+
+            arr.reconcile(arr);
+
+            expect([...arr]).toEqual([1, 2]);
+        });
+
+        it('disposes only the items that leave', () => {
+            let a = new ReactiveObject({ n: 1 }),
+                b = new ReactiveObject({ n: 2 }),
+                c = new ReactiveObject({ n: 3 }),
+                spies = [a, b, c].map((item) => vi.spyOn(item, 'dispose')),
+                arr = new ReactiveArray([a, b, c]);
+
+            arr.reconcile([c, a]);
+
+            expect(spies.map((spy) => spy.mock.calls.length)).toEqual([0, 1, 0]);
+        });
+
+        it('matches any target, repeats and undefined included', () => {
+            let seed = 7,
+                random = (n: number) => (seed = seed * 16807 % 2147483647) % n,
+                list = () => Array.from({ length: random(9) }, () => random(7) || undefined);
+
+            for (let i = 0; i < 2000; i++) {
+                let arr = new ReactiveArray(list()),
+                    { copy } = follow(arr),
+                    next = list();
+
+                arr.reconcile(next);
+                flush();
+
+                expect([...arr]).toEqual(next);
+                expect(copy()).toEqual(next);
+            }
+        });
+    });
+
     describe('reverse', () => {
         it('reverses in place', () => {
             let arr = new ReactiveArray([1, 2, 3]);

@@ -18,6 +18,8 @@ type ArrayOp<T> =
     | { item: T; op: 'shift' }
     | { op: 'sort'; order: number[] };
 
+type Change<T> = Extract<ArrayOp<T>, { op: 'sort' | 'splice' }>;
+
 type Events<T> = {
     // Every mutation of a task, in order, delivered once inside the reactivity pass that follows it (flush() settles
     // it); a clear drops the mutations before it
@@ -62,6 +64,99 @@ type AnyListener<T> = Listener<Events<T>[keyof Events<T>]>;
 
 type Listeners<T> = { [K in keyof Events<T>]?: (AnyListener<T> | null)[] };
 
+
+// The changes that take the 'before' values of 'array' at 'start' to the 'after' values of 'next' there, and the values
+// they remove: removals from the end, one sort of what stays, then insertions. 'tail' values follow, the same in both.
+function diff<T>(array: T[], next: readonly T[], start: number, before: number, after: number, tail: number): { changes: Change<T>[]; removed: T[] } {
+    // Where each value goes next, and from there where its next repeat goes
+    let changes: Change<T>[] = [],
+        kept = 0,
+        last = -1,
+        places = new Map<T, number>(),
+        removed: T[] = [],
+        repeats = new Int32Array(after),
+        sorted = true,
+        // One past where each place's value stands among the kept ones; 0 is a new value
+        sources = new Int32Array(after);
+
+    for (let i = after - 1; i >= 0; i--) {
+        let value = next[start + i];
+
+        repeats[i] = places.get(value) ?? -1;
+        places.set(value, i);
+    }
+
+    for (let i = 0, run = 0; i <= before; i++) {
+        let value = array[start + i],
+            place = i < before ? places.get(value) ?? -1 : -1;
+
+        if (i < before && place === -1) {
+            removed.push(value);
+            run++;
+            continue;
+        }
+
+        if (run > 0) {
+            changes.push({ deleteCount: run, items: [], op: 'splice', start: start + i - run });
+            run = 0;
+        }
+
+        if (i === before) {
+            break;
+        }
+
+        if (place < last) {
+            sorted = false;
+        }
+
+        last = place;
+        places.set(value, repeats[place]);
+        sources[place] = ++kept;
+    }
+
+    if (kept === 0) {
+        return { changes: [{ deleteCount: before, items: next.slice(start, start + after), op: 'splice', start }], removed };
+    }
+
+    // From the end, so a removal leaves the positions of those after it alone
+    changes.reverse();
+
+    if (!sorted) {
+        let order: number[] = [];
+
+        for (let i = 0; i < start; i++) {
+            order.push(i);
+        }
+
+        for (let i = 0; i < after; i++) {
+            if (sources[i] !== 0) {
+                order.push(start + sources[i] - 1);
+            }
+        }
+
+        for (let i = 0; i < tail; i++) {
+            order.push(start + kept + i);
+        }
+
+        changes.push({ op: 'sort', order });
+    }
+
+    for (let i = 0; i < after; i++) {
+        if (sources[i] !== 0) {
+            continue;
+        }
+
+        let from = i;
+
+        while (i < after && sources[i] === 0) {
+            i++;
+        }
+
+        changes.push({ deleteCount: 0, items: next.slice(start + from, start + i), op: 'splice', start: start + from });
+    }
+
+    return { changes, removed };
+}
 
 function dispose(value: unknown) {
     if (isReactiveObject(value)) {
@@ -535,6 +630,73 @@ class ReactiveArray<T> extends Array<T> {
         }
 
         return length;
+    }
+
+    // Brings the array to 'next': values not in it leave (and are disposed), the ones that stay sort into its order, and
+    // new ones go in, so whatever is bound to a value that stays is kept. Repeats pair up in order. The array is written
+    // once, in linear time, and holds 'next' by the time the changes that lead there are dispatched.
+    reconcile(next: readonly T[]) {
+        let length = this.length,
+            n = next.length,
+            shorter = Math.min(length, n),
+            start = 0,
+            tail = 0;
+
+        // What matches at either end stays out of the work, which is most of a list that changed in one place
+        while (start < shorter && this[start] === next[start]) {
+            start++;
+        }
+
+        if (start === length && start === n) {
+            return this;
+        }
+
+        if (n === 0) {
+            this.clear();
+
+            return this;
+        }
+
+        while (tail < shorter - start && this[length - 1 - tail] === next[n - 1 - tail]) {
+            tail++;
+        }
+
+        let after = n - tail - start,
+            before = length - tail - start,
+            changes: Change<T>[] = [],
+            removed: T[] = [];
+
+        if (after === 0 || before === 0) {
+            for (let i = start, end = start + before; i < end; i++) {
+                removed.push(this[i]);
+            }
+
+            changes.push({ deleteCount: before, items: next.slice(start, start + after), op: 'splice', start });
+        }
+        else {
+            ({ changes, removed } = diff(this, next, start, before, after, tail));
+        }
+
+        // With the length unchanged, the tail is where it was
+        for (let i = start, end = n === length ? start + after : n; i < end; i++) {
+            this[i] = next[i];
+        }
+
+        this.length = n;
+        write(this._length, n);
+
+        for (let i = 0, m = removed.length; i < m; i++) {
+            dispose(removed[i]);
+        }
+
+        for (let i = 0, m = changes.length; i < m; i++) {
+            let change = changes[i];
+
+            this.dispatch(change.op, change);
+            this.record(change);
+        }
+
+        return this;
     }
 
     reverse() {

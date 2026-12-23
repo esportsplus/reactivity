@@ -297,6 +297,7 @@ Symbol constants for type identification:
 | `dispose()` | Disposes all nested reactive objects and empties the array |
 | `on(event, listener)` | Subscribes to an array event. Deduplicates by reference |
 | `once(event, listener)` | Subscribes to an event once |
+| `reconcile(next)` | Brings the array to `next`: `splice` for items leaving (which are disposed) and arriving, one `sort` for those that stay but change order, so what is rendered for an item that stays is kept. Runs in linear time, skipping what matches at either end, and dispatches nothing when nothing changed. The array already holds `next` when its events are dispatched. Returns `this` |
 
 All standard array methods (`push`, `pop`, `shift`, `unshift`, `splice`, `sort`, `reverse`) are overridden and trigger corresponding events. Empty calls to `push`, `unshift`, and `concat` are no-ops.
 
